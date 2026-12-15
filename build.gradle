@@ -22,7 +22,12 @@ repositories {
 // Settlement Core, the engine the Dwarfs run on: the deployed jar pinned in libs/ (libs/settlementcore.pin), so a commit is built
 // and tested against exactly the engine the user's game has. -PcoreJar=<path> swaps in an engine jar not yet deployed, for engine work
 // in progress.
-def coreJar = project.findProperty('coreJar') ? file(project.findProperty('coreJar')) : file("libs/settlementcore-${settlementcore_version}.jar")
+// The pin names its jar ("file"): since engine 0.5.8 the engine's FULL jar, settlementcore-full-<v>.jar (the player jar leaves out
+// the engine's test package, which these GameTests use), its sha256 as "sha256" and the player jar's (the one in the user's
+// instance, which ship.py checks) as "player_sha256". A pin without "file" is an older one: settlementcore-<v>.jar, one jar for both.
+def corePin = new groovy.json.JsonSlurper().parse(file('libs/settlementcore.pin'))
+def corePinned = corePin.file ?: "settlementcore-${settlementcore_version}.jar"
+def coreJar = project.findProperty('coreJar') ? file(project.findProperty('coreJar')) : file("libs/${corePinned}")
 
 dependencies {
     implementation files(coreJar)
@@ -107,6 +112,9 @@ tasks.register('checkCorePin') {
             return
         }
         def want = new groovy.json.JsonSlurper().parse(pin).sha256
+        if (!coreJar.isFile()) {
+            throw new GradleException("libs/settlementcore.pin names libs/${coreJar.name}, which is not there (python tools/ship.py --mod khazuk --repin)")
+        }
         def got = java.security.MessageDigest.getInstance('SHA-256').digest(coreJar.bytes).encodeHex().toString()
         if (want != got) {
             throw new GradleException("libs/ engine jar ${coreJar.name} is ${got.take(8)}, the pin says ${want.take(8)}")
@@ -115,13 +123,77 @@ tasks.register('checkCorePin') {
 }
 tasks.named('compileJava') { dependsOn 'checkCorePin' }
 
+// Two jars (2026-12-14, the user: "strip the test stuff out" of the jars he puts on CurseForge):
+//  jar     build/libs/khazuk-<version>.jar: the PLAYER jar, what CurseForge and the user's instance get, without the GameTests
+//          (claude/khazuk/test/) and their templates. No class outside test/ names one in it (checkPlayerJar makes sure).
+//  fullJar build/libs/khazuk-full-<version>.jar: the whole main output, as `jar` was up to 0.14.2. Ships archive it beside the player
+//          jar, for Settlement Core's all-mods run (its tools/together.py), which runs every race's GameTests from its jar.
+// The dev runs (runGameTestServer, runBridgeClient ...) load the source set's output, never either jar.
+def testPackage = 'claude/khazuk/test/'
+def testTemplates = ['arena', 'digsite', 'field', 'realrock_deep', 'realrock_shallow', 'realrock_hold']
+        .collect { "data/khazuk/structure/${it}.nbt".toString() }
+def khazukManifest = [
+        'Specification-Title'   : 'Khazuk!',
+        'Specification-Version' : project.version,
+        'Implementation-Title'  : 'Khazuk!',
+        'Implementation-Version': project.version
+]
+
 jar {
     manifest {
-        attributes([
-                'Specification-Title'   : 'Khazuk!',
-                'Specification-Version' : project.version,
-                'Implementation-Title'  : 'Khazuk!',
-                'Implementation-Version': project.version
-        ])
+        attributes(khazukManifest)
+    }
+    exclude { FileTreeElement e ->
+        def p = e.relativePath.pathString
+        (!e.directory && p.startsWith(testPackage)) || testTemplates.contains(p)
+    }
+    includeEmptyDirs = false                                // no empty claude/khazuk/test/ left behind
+}
+
+tasks.register('fullJar', Jar) {
+    group = 'build'
+    description = "Builds Khazuk!'s full jar (the player jar plus its GameTests and their templates), for the all-mods run."
+    archiveBaseName = 'khazuk-full'
+    from sourceSets.main.output
+    manifest {
+        attributes(khazukManifest)
     }
 }
+tasks.named('assemble') { dependsOn 'fullJar' }
+
+// The player jar holds no test class and no test template, and no class outside test/ names a class in it (class names in each
+// class file's constant pool, dotted names in its strings): the player jar would not load without them. Runs after every `jar`.
+tasks.register('checkPlayerJar') {
+    group = 'verification'
+    description = "Fails if the player jar holds a GameTest or a test template, or the mod's own code names a test class."
+    def playerJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    def classDirs = sourceSets.main.output.classesDirs
+    inputs.file(playerJar)
+    inputs.files(classDirs)
+    inputs.property('templates', testTemplates)
+    doLast {
+        def problems = []
+        def named = java.util.regex.Pattern.compile('claude[/.]khazuk[/.]test[/.][A-Za-z0-9_$]+')
+        classDirs.files.findAll { it.isDirectory() }.each { dir ->
+            dir.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                def rel = dir.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+                if (f.name.endsWith('.class') && !rel.startsWith(testPackage)) {
+                    def m = named.matcher(new String(f.bytes, 'ISO-8859-1'))
+                    while (m.find()) {
+                        problems << "${rel} names the test class ${m.group()}: the player jar leaves it out"
+                    }
+                }
+            }
+        }
+        def jarFile = playerJar.get().asFile
+        new java.util.zip.ZipFile(jarFile).withCloseable { z ->
+            def names = z.entries().collect { it.name }.findAll { !it.endsWith('/') }
+            names.findAll { it.startsWith(testPackage) }.each { problems << "${jarFile.name} holds the test file ${it}" }
+            testTemplates.each { t -> if (names.contains(t)) { problems << "${jarFile.name} holds the test template ${t}" } }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException("The player jar is not what it should be:\n  " + problems.unique().join('\n  '))
+        }
+    }
+}
+tasks.named('jar') { finalizedBy 'checkPlayerJar' }

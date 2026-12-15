@@ -42,14 +42,18 @@ its gold, brew its ale, keep the Book of Grudges and fight for it.
 ## Build and test
 
 ```bash
-gradlew.bat build                                  # build/libs/khazuk-<v>.jar
+gradlew.bat build                                  # build/libs/khazuk-<v>.jar (the player jar) and khazuk-full-<v>.jar
 gradlew.bat runGameTestServer                      # every Khazuk! GameTest, then the server stops
 gradlew.bat runGameTestServer -Ponly=<batch,test>  # one batch, or tests by name
 gradlew.bat runClient                              # a dev client with the Dwarfs and the engine
 ```
 
 The engine is the jar in `libs/`, pinned by `libs/settlementcore.pin` (its sha256), so every commit builds against the engine it was
-tested with; `-PcoreJar=<path>` swaps in another. The models are made in Blockbench from scripts, and the generators in `tools/` make
+tested with; `-PcoreJar=<path>` swaps in another. Since engine 0.5.8 that is the engine's full jar (`settlementcore-full-<v>.jar`, the
+pin's `file`: these GameTests use its test package), and the pin's `player_sha256` is the player jar the user's instance holds
+(`python tools/ship.py --mod khazuk --repin` writes both). The models are made in Blockbench from scripts, and the generators in `tools/` make
 the halls' and the gate's structures and the mod's data. `docs/plan.md` is the design and the order things were built in.
 
-GameTests register only in dev runs and on the GameTest server; a player's game has none of them.
+GameTests register only in dev runs and on the GameTest server; a player's game has none of them. Since 0.14.3 the player jar
+(`jar`, what CurseForge and the instance get) leaves them out too, with their templates (`structure/arena`, `digsite`, `field`,
+`realrock_*`); `fullJar` keeps them, for the engine's all-mods run. `checkPlayerJar` runs after every `jar`.
