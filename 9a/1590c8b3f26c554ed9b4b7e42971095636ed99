@@ -1,0 +1,1 @@
+REVIEW PASS 9a1590c8: pin sha256 and player_sha256 verified against the jars, build.gradle reads corePin.file, [0.5.7,0.6) accepts 0.5.8, only libs/ changed. 9a1590c8b3f26c554ed9b4b7e42971095636ed99
