@@ -1,6 +1,9 @@
 {
-  "version": "0.5.7",
-  "sha256": "093efd46ef7ea9267c85fe6db31cdf6babe7f28a60995d538c03ce13abe7ed03",
-  "sha8": "093efd46",
-  "commit": "d21007c"
+  "version": "0.5.8",
+  "file": "settlementcore-full-0.5.8.jar",
+  "sha256": "1398d369bc75c34e1774ee2e196226c81a1043cd44855c7665a0c0b6b08c67ae",
+  "sha8": "1398d369",
+  "player_sha256": "1b5c97143d3f4c85d589fc8cbddee1688e70415224ffde71aa20736b7da23f6f",
+  "player_sha8": "1b5c9714",
+  "commit": "7defcce"
 }
